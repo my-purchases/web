@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { db } from '@/db';
 import type { TagGroup, TagAssignment } from '@/db';
 import { tracker, AnalyticsEvents } from '@/analytics';
+import { generateId } from '@/utils';
 
 interface TagState {
   // Actions for tag groups
@@ -18,10 +19,6 @@ interface TagState {
   ) => Promise<void>;
   removeTagAssignment: (targetId: string, tagGroupId: string) => Promise<void>;
   getTagAssignments: (targetId: string) => Promise<TagAssignment[]>;
-}
-
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 }
 
 export const useTagStore = create<TagState>(() => ({

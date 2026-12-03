@@ -21,6 +21,17 @@ export default defineConfig(({ mode }) => ({
       ? ['console.log', 'console.info', 'console.debug', 'console.trace']
       : [],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-dexie': ['dexie', 'dexie-react-hooks'],
+          'vendor-i18n': ['i18next', 'react-i18next', 'i18next-browser-languagedetector'],
+        },
+      },
+    },
+  },
   server: {
     allowedHosts: ['localhost-vite.mobulum.xyz','my-purchases.mobulum.com', 'my-purchases.github.io'],
   },

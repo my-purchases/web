@@ -8,7 +8,6 @@ import {
   mapXlsxRowToPurchase,
 } from './mapper';
 import { tracker } from '@/analytics';
-import { read, utils } from 'xlsx';
 
 const PROVIDER_ID = 'aliexpress';
 
@@ -54,7 +53,7 @@ export const aliexpressProvider: PurchaseProvider = {
 
     if (file.name.endsWith('.xlsx')) {
       try {
-        const buffer = await file.arrayBuffer();
+        const [{ read }, buffer] = await Promise.all([import('xlsx'), file.arrayBuffer()]);
         const workbook = read(buffer, { type: 'array' });
         const hasOrderSheet = workbook.SheetNames.includes('Order Information');
         if (!hasOrderSheet) {
@@ -139,7 +138,7 @@ function parseCsvFile(text: string): Purchase[] {
 }
 
 async function parseXlsxFile(file: File): Promise<Purchase[]> {
-  const buffer = await file.arrayBuffer();
+  const [{ read, utils }, buffer] = await Promise.all([import('xlsx'), file.arrayBuffer()]);
   const workbook = read(buffer, { type: 'array' });
 
   const sheetName = 'Order Information';

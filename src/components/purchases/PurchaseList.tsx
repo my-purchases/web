@@ -1,8 +1,8 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useDeferredValue } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db';
-import type { Purchase } from '@/db';
+import type { Purchase, TagAssignment, TagGroup } from '@/db';
 import { usePurchaseStore } from '@/stores';
 import { PurchaseCard } from './PurchaseCard';
 import { PurchaseGroupCard } from './PurchaseGroupCard';
@@ -10,6 +10,8 @@ import { ShoppingBag, ChevronLeft, ChevronRight, Check, Minus } from 'lucide-rea
 import type { TagAssignmentModeState } from '@/components/tags/TagAssignmentBar';
 
 const PAGE_SIZE = 100;
+const EMPTY_TAG_GROUPS: TagGroup[] = [];
+const EMPTY_ASSIGNMENTS: TagAssignment[] = [];
 
 interface PurchaseListProps {
   tagMode?: TagAssignmentModeState;
@@ -19,83 +21,142 @@ interface PurchaseListProps {
 
 export function PurchaseList({ tagMode, assignedTargetIds, onTagToggle }: PurchaseListProps) {
   const { t } = useTranslation();
-  const { filters, sortDirection, selectedPurchaseIds, selectAll, clearSelection } = usePurchaseStore();
+  const filters = usePurchaseStore((s) => s.filters);
+  const sortDirection = usePurchaseStore((s) => s.sortDirection);
+  const selectedPurchaseIds = usePurchaseStore((s) => s.selectedPurchaseIds);
+  const selectAll = usePurchaseStore((s) => s.selectAll);
+  const clearSelection = usePurchaseStore((s) => s.clearSelection);
+  const deferredSearchQuery = useDeferredValue(filters.searchQuery);
 
-  // Live query: all purchases from IndexedDB
+  // Live queries from IndexedDB
   const allPurchases = useLiveQuery(() => db.purchases.toArray(), []);
   const allGroups = useLiveQuery(() => db.purchaseGroups.toArray(), []);
+  const allTagGroups = useLiveQuery(() => db.tagGroups.toArray(), []);
   const allTagAssignments = useLiveQuery(() => db.tagAssignments.toArray(), []);
 
-  // Filter and sort purchases
+  // Index tag assignments once for O(1) filtering & per-card prop passing
+  const { assignmentsByTarget, tagValuesByTarget, taggedTargetIds } = useMemo(() => {
+    const byTarget = new Map<string, TagAssignment[]>();
+    const valuesByTarget = new Map<string, Map<string, Set<string>>>();
+    const tagged = new Set<string>();
+
+    if (allTagAssignments) {
+      for (const assignment of allTagAssignments) {
+        let list = byTarget.get(assignment.targetId);
+        if (!list) {
+          list = [];
+          byTarget.set(assignment.targetId, list);
+        }
+        list.push(assignment);
+
+        if (assignment.selectedValues.length > 0) {
+          tagged.add(assignment.targetId);
+          let groupMap = valuesByTarget.get(assignment.targetId);
+          if (!groupMap) {
+            groupMap = new Map();
+            valuesByTarget.set(assignment.targetId, groupMap);
+          }
+          groupMap.set(assignment.tagGroupId, new Set(assignment.selectedValues));
+        }
+      }
+    }
+
+    return {
+      assignmentsByTarget: byTarget,
+      tagValuesByTarget: valuesByTarget,
+      taggedTargetIds: tagged,
+    };
+  }, [allTagAssignments]);
+
+  // Index purchases by id for O(1) group member lookup
+  const purchaseById = useMemo(() => {
+    const map = new Map<string, Purchase>();
+    if (allPurchases) {
+      for (const p of allPurchases) {
+        map.set(p.id, p);
+      }
+    }
+    return map;
+  }, [allPurchases]);
+
+  // Filter purchases (sorting happens once on the combined listing)
   const filteredPurchases = useMemo(() => {
     if (!allPurchases) return [];
 
-    let result = [...allPurchases];
+    const providerSet = filters.providerIds.length > 0 ? new Set(filters.providerIds) : null;
+    const query = deferredSearchQuery.trim().toLowerCase();
+    const tagFilterEntries = Object.entries(filters.tagFilters);
+    const hasTagFilters = tagFilterEntries.length > 0;
 
-    // Filter by provider
-    if (filters.providerIds.length > 0) {
-      result = result.filter((p) => filters.providerIds.includes(p.providerId));
-    }
+    return allPurchases.filter((p) => {
+      if (providerSet && !providerSet.has(p.providerId)) {
+        return false;
+      }
 
-    // Filter by search query
-    if (filters.searchQuery) {
-      const query = filters.searchQuery.toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.title.toLowerCase().includes(query) ||
-          p.categoryName?.toLowerCase().includes(query) ||
-          p.providerId.toLowerCase().includes(query),
-      );
-    }
+      if (
+        query &&
+        !p.title.toLowerCase().includes(query) &&
+        !p.categoryName?.toLowerCase().includes(query) &&
+        !p.providerId.toLowerCase().includes(query)
+      ) {
+        return false;
+      }
 
-    // Filter by "untagged only"
-    if (filters.untaggedOnly && allTagAssignments) {
-      const taggedIds = new Set(allTagAssignments.map((a) => a.targetId));
-      result = result.filter((p) => !taggedIds.has(p.id));
-    }
+      if (filters.untaggedOnly && taggedTargetIds.has(p.id)) {
+        return false;
+      }
 
-    // Filter by tags
-    if (Object.keys(filters.tagFilters).length > 0 && allTagAssignments) {
-      result = result.filter((purchase) => {
-        return Object.entries(filters.tagFilters).every(
-          ([tagGroupId, selectedValues]) => {
-            const assignment = allTagAssignments.find(
-              (a) => a.targetId === purchase.id && a.tagGroupId === tagGroupId,
-            );
-            if (!assignment) return false;
-            return selectedValues.some((v) =>
-              assignment.selectedValues.includes(v),
-            );
-          },
-        );
-      });
-    }
+      if (hasTagFilters) {
+        const targetTags = tagValuesByTarget.get(p.id);
+        if (!targetTags) return false;
+        for (const [tagGroupId, selectedValues] of tagFilterEntries) {
+          const assignedValues = targetTags.get(tagGroupId);
+          if (!assignedValues || !selectedValues.some((v) => assignedValues.has(v))) {
+            return false;
+          }
+        }
+      }
 
-    // Sort by date
-    result.sort((a, b) => {
-      const dateA = new Date(a.purchaseDate).getTime();
-      const dateB = new Date(b.purchaseDate).getTime();
-      return sortDirection === 'desc' ? dateB - dateA : dateA - dateB;
+      return true;
     });
-
-    return result;
-  }, [allPurchases, allTagAssignments, filters, sortDirection]);
+  }, [
+    allPurchases,
+    deferredSearchQuery,
+    filters.providerIds,
+    filters.tagFilters,
+    filters.untaggedOnly,
+    tagValuesByTarget,
+    taggedTargetIds,
+  ]);
 
   // Compute groups with derived data
   const groupsWithData = useMemo(() => {
     if (!allGroups || !allPurchases) return [];
 
     return allGroups.map((group) => {
-      const memberPurchases = allPurchases.filter((p) =>
-        group.purchaseIds.includes(p.id),
-      );
-      const totalPrice = memberPurchases.reduce((sum, p) => sum + p.price, 0);
-      const latestDate = memberPurchases.length
-        ? memberPurchases.reduce((latest, p) =>
-            new Date(p.purchaseDate) > new Date(latest.purchaseDate) ? p : latest,
-          ).purchaseDate
-        : group.createdAt;
-      // Use first member's currency, or first member's convertedCurrency if available, fallback to PLN
+      const memberPurchases: Purchase[] = [];
+      let totalPrice = 0;
+      let latestDate = '';
+      let latestTimestamp = -Infinity;
+
+      for (const pid of group.purchaseIds) {
+        const p = purchaseById.get(pid);
+        if (!p) continue;
+        memberPurchases.push(p);
+        totalPrice += p.price;
+        const ts = Date.parse(p.purchaseDate) || 0;
+        if (ts > latestTimestamp) {
+          latestTimestamp = ts;
+          latestDate = p.purchaseDate;
+        }
+      }
+
+      if (memberPurchases.length === 0) {
+        latestDate = group.createdAt;
+        latestTimestamp = Date.parse(group.createdAt) || 0;
+      }
+
+      // Use first member's currency, fallback to PLN
       const currency = memberPurchases[0]?.currency ?? 'PLN';
 
       return {
@@ -103,10 +164,11 @@ export function PurchaseList({ tagMode, assignedTargetIds, onTagToggle }: Purcha
         memberPurchases,
         totalPrice,
         latestDate,
+        latestTimestamp,
         currency,
       };
     });
-  }, [allGroups, allPurchases]);
+  }, [allGroups, allPurchases, purchaseById]);
 
   // Get purchase IDs that are part of groups (to avoid showing them separately)
   const groupedPurchaseIds = useMemo(() => {
@@ -116,30 +178,37 @@ export function PurchaseList({ tagMode, assignedTargetIds, onTagToggle }: Purcha
 
   // Ungrouped purchases (not part of any group)
   const ungroupedPurchases = useMemo(() => {
+    if (groupedPurchaseIds.size === 0) return filteredPurchases;
     return filteredPurchases.filter((p) => !groupedPurchaseIds.has(p.id));
   }, [filteredPurchases, groupedPurchaseIds]);
 
-  // Build combined listing: groups + ungrouped purchases, sorted by date
+  // Build combined listing: groups + ungrouped purchases, sorted once by timestamp
   const listingItems = useMemo(() => {
     type ListingItem =
-      | { type: 'purchase'; purchase: Purchase; date: string }
-      | { type: 'group'; groupData: typeof groupsWithData[0]; date: string };
+      | { type: 'purchase'; purchase: Purchase; timestamp: number }
+      | { type: 'group'; groupData: typeof groupsWithData[0]; timestamp: number };
 
     const items: ListingItem[] = [];
 
     for (const purchase of ungroupedPurchases) {
-      items.push({ type: 'purchase', purchase, date: purchase.purchaseDate });
+      items.push({
+        type: 'purchase',
+        purchase,
+        timestamp: Date.parse(purchase.purchaseDate) || 0,
+      });
     }
 
     for (const groupData of groupsWithData) {
-      items.push({ type: 'group', groupData, date: groupData.latestDate });
+      items.push({
+        type: 'group',
+        groupData,
+        timestamp: groupData.latestTimestamp,
+      });
     }
 
-    items.sort((a, b) => {
-      const dateA = new Date(a.date).getTime();
-      const dateB = new Date(b.date).getTime();
-      return sortDirection === 'desc' ? dateB - dateA : dateA - dateB;
-    });
+    items.sort((a, b) =>
+      sortDirection === 'desc' ? b.timestamp - a.timestamp : a.timestamp - b.timestamp,
+    );
 
     return items;
   }, [ungroupedPurchases, groupsWithData, sortDirection]);
@@ -246,7 +315,9 @@ export function PurchaseList({ tagMode, assignedTargetIds, onTagToggle }: Purcha
                   purchase={item.purchase}
                   tagMode={tagMode}
                   isTagged={assignedTargetIds?.has(item.purchase.id)}
-                  onTagToggle={onTagToggle ? () => onTagToggle(item.purchase.id, 'purchase') : undefined}
+                  onTagToggle={onTagToggle}
+                  tagGroups={allTagGroups ?? EMPTY_TAG_GROUPS}
+                  tagAssignments={assignmentsByTarget.get(item.purchase.id) ?? EMPTY_ASSIGNMENTS}
                 />
               );
             }
@@ -260,7 +331,9 @@ export function PurchaseList({ tagMode, assignedTargetIds, onTagToggle }: Purcha
                 currency={item.groupData.currency}
                 tagMode={tagMode}
                 isTagged={assignedTargetIds?.has(item.groupData.group.id)}
-                onTagToggle={onTagToggle ? () => onTagToggle(item.groupData.group.id, 'group') : undefined}
+                onTagToggle={onTagToggle}
+                tagGroups={allTagGroups ?? EMPTY_TAG_GROUPS}
+                tagAssignments={assignmentsByTarget.get(item.groupData.group.id) ?? EMPTY_ASSIGNMENTS}
               />
             );
           })}

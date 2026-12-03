@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Purchase, PurchaseGroup } from '@/db';
+import type { Purchase, PurchaseGroup, TagAssignment, TagGroup } from '@/db';
 import { useGroupStore, useSettingsStore } from '@/stores';
 import { PurchaseCard } from './PurchaseCard';
 import { TagAssigner } from '@/components/tags/TagAssigner';
@@ -16,10 +16,12 @@ interface PurchaseGroupCardProps {
   currency: string;
   tagMode?: TagAssignmentModeState;
   isTagged?: boolean;
-  onTagToggle?: () => void;
+  onTagToggle?: (targetId: string, targetType: 'purchase' | 'group') => void;
+  tagGroups?: TagGroup[];
+  tagAssignments?: TagAssignment[];
 }
 
-export function PurchaseGroupCard({
+export const PurchaseGroupCard = memo(function PurchaseGroupCard({
   group,
   memberPurchases,
   totalPrice,
@@ -28,10 +30,13 @@ export function PurchaseGroupCard({
   tagMode,
   isTagged,
   onTagToggle,
+  tagGroups,
+  tagAssignments,
 }: PurchaseGroupCardProps) {
   const { t } = useTranslation();
-  const { deleteGroup, removePurchaseFromGroup } = useGroupStore();
-  const { preferredCurrency } = useSettingsStore();
+  const deleteGroup = useGroupStore((s) => s.deleteGroup);
+  const removePurchaseFromGroup = useGroupStore((s) => s.removePurchaseFromGroup);
+  const preferredCurrency = useSettingsStore((s) => s.preferredCurrency);
   const [isExpanded, setIsExpanded] = useState(false);
   const isTagMode = tagMode?.active && onTagToggle;
 
@@ -57,7 +62,7 @@ export function PurchaseGroupCard({
 
   const handleGroupClick = () => {
     if (isTagMode) {
-      onTagToggle();
+      onTagToggle(group.id, 'group');
     }
   };
 
@@ -123,7 +128,12 @@ export function PurchaseGroupCard({
           </div>
           {/* Tags for the group */}
           <div className="mt-2">
-            <TagAssigner targetId={group.id} targetType="group" />
+            <TagAssigner
+              targetId={group.id}
+              targetType="group"
+              tagGroups={tagGroups}
+              assignments={tagAssignments}
+            />
           </div>
         </div>
 
@@ -170,4 +180,4 @@ export function PurchaseGroupCard({
       )}
     </div>
   );
-}
+});

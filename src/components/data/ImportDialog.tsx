@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, Button } from '@/components/common';
 import { importData, validateExportData } from '@/utils/exportImport';
@@ -14,11 +14,20 @@ interface ImportDialogProps {
 export function ImportDialog({ open, onClose }: ImportDialogProps) {
   const { t } = useTranslation();
   const fileRef = useRef<HTMLInputElement>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [mode, setMode] = useState<'merge' | 'overwrite'>('merge');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
@@ -47,13 +56,10 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
       }
 
       await importData(data, mode);
-      tracker.trackEvent(AnalyticsEvents.IMPORT_COMPLETED, {
-        mode,
-        fileName: file.name,
-      });
 
       setDone(true);
-      setTimeout(() => {
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null;
         setDone(false);
         setFile(null);
         onClose();
@@ -68,6 +74,10 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
   };
 
   const handleClose = () => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
     setFile(null);
     setError('');
     setDone(false);

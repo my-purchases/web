@@ -1,15 +1,38 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db';
+import type { TagAssignment, TagGroup } from '@/db';
 import { useTagStore } from '@/stores';
 import { useState } from 'react';
 
 interface TagAssignerProps {
   targetId: string;
   targetType: 'purchase' | 'group';
+  tagGroups?: TagGroup[];
+  assignments?: TagAssignment[];
 }
 
-export function TagAssigner({ targetId, targetType }: TagAssignerProps) {
-  const { assignTag } = useTagStore();
+export function TagAssigner({ targetId, targetType, tagGroups, assignments }: TagAssignerProps) {
+  if (tagGroups !== undefined && assignments !== undefined) {
+    return (
+      <TagAssignerView
+        targetId={targetId}
+        targetType={targetType}
+        tagGroups={tagGroups}
+        assignments={assignments}
+      />
+    );
+  }
+
+  return <LiveTagAssigner targetId={targetId} targetType={targetType} />;
+}
+
+function LiveTagAssigner({
+  targetId,
+  targetType,
+}: {
+  targetId: string;
+  targetType: 'purchase' | 'group';
+}) {
   const tagGroups = useLiveQuery(() => db.tagGroups.toArray(), []);
   const assignments = useLiveQuery(
     () => db.tagAssignments.where('targetId').equals(targetId).toArray(),
@@ -19,9 +42,31 @@ export function TagAssigner({ targetId, targetType }: TagAssignerProps) {
   if (!tagGroups?.length) return null;
 
   return (
+    <TagAssignerView
+      targetId={targetId}
+      targetType={targetType}
+      tagGroups={tagGroups}
+      assignments={assignments ?? []}
+    />
+  );
+}
+
+interface TagAssignerViewProps {
+  targetId: string;
+  targetType: 'purchase' | 'group';
+  tagGroups: TagGroup[];
+  assignments: TagAssignment[];
+}
+
+function TagAssignerView({ targetId, targetType, tagGroups, assignments }: TagAssignerViewProps) {
+  const assignTag = useTagStore((s) => s.assignTag);
+
+  if (!tagGroups.length) return null;
+
+  return (
     <div className="flex flex-wrap gap-1.5">
       {tagGroups.map((group) => {
-        const assignment = assignments?.find((a) => a.tagGroupId === group.id);
+        const assignment = assignments.find((a) => a.tagGroupId === group.id);
         return (
           <TagGroupChips
             key={group.id}

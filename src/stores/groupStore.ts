@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { db } from '@/db';
 import type { PurchaseGroup, TagAssignment } from '@/db';
 import { tracker, AnalyticsEvents } from '@/analytics';
+import { generateId } from '@/utils';
 
 interface GroupState {
   createGroup: (name: string, purchaseIds: string[]) => Promise<PurchaseGroup>;
@@ -9,10 +10,6 @@ interface GroupState {
   deleteGroup: (id: string) => Promise<void>;
   addPurchaseToGroup: (groupId: string, purchaseId: string) => Promise<void>;
   removePurchaseFromGroup: (groupId: string, purchaseId: string) => Promise<void>;
-}
-
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 }
 
 export const useGroupStore = create<GroupState>(() => ({
@@ -46,9 +43,11 @@ export const useGroupStore = create<GroupState>(() => ({
   },
 
   deleteGroup: async (id) => {
-    await db.purchaseGroups.delete(id);
-    // Clean up tag assignments for this group
-    await db.tagAssignments.where('targetId').equals(id).delete();
+    await db.transaction('rw', [db.purchaseGroups, db.tagAssignments], async () => {
+      await db.purchaseGroups.delete(id);
+      // Clean up tag assignments for this group
+      await db.tagAssignments.where('targetId').equals(id).delete();
+    });
     tracker.trackEvent(AnalyticsEvents.PURCHASE_GROUP_DELETED, { id });
     console.info('[Groups] Deleted group:', id);
   },
@@ -86,38 +85,42 @@ async function mergeTagAssignmentsToGroup(
   groupId: string,
   purchaseIds: string[],
 ): Promise<void> {
-  // Gather all tag assignments from member purchases
-  const allAssignments: TagAssignment[] = [];
-  for (const purchaseId of purchaseIds) {
-    const assignments = await db.tagAssignments
-      .where('targetId')
-      .equals(purchaseId)
-      .toArray();
-    allAssignments.push(...assignments);
-  }
+  if (purchaseIds.length === 0) return;
+
+  // Gather all tag assignments from member purchases in a single indexed query
+  const allAssignments = await db.tagAssignments
+    .where('targetId')
+    .anyOf(purchaseIds)
+    .toArray();
 
   // Group by tagGroupId and merge values
   const mergedMap = new Map<string, Set<string>>();
   for (const assignment of allAssignments) {
-    if (!mergedMap.has(assignment.tagGroupId)) {
-      mergedMap.set(assignment.tagGroupId, new Set());
+    let valueSet = mergedMap.get(assignment.tagGroupId);
+    if (!valueSet) {
+      valueSet = new Set();
+      mergedMap.set(assignment.tagGroupId, valueSet);
     }
-    const valueSet = mergedMap.get(assignment.tagGroupId)!;
     for (const value of assignment.selectedValues) {
       valueSet.add(value);
     }
   }
 
-  // Create group tag assignments
+  // Create group tag assignments in a single bulk insert
+  const newAssignments: TagAssignment[] = [];
   for (const [tagGroupId, valuesSet] of mergedMap) {
-    const assignment: TagAssignment = {
-      id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+    if (valuesSet.size === 0) continue;
+    newAssignments.push({
+      id: generateId(),
       targetId: groupId,
       targetType: 'group',
       tagGroupId,
       selectedValues: Array.from(valuesSet),
-    };
-    await db.tagAssignments.add(assignment);
+    });
+  }
+
+  if (newAssignments.length > 0) {
+    await db.tagAssignments.bulkAdd(newAssignments);
   }
 
   console.debug('[Groups] Merged tag assignments for group:', groupId, 'Tags:', mergedMap.size);

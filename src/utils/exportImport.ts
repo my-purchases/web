@@ -106,94 +106,159 @@ export async function importData(
     currencyRatesImported: 0,
   };
 
-  if (mode === 'overwrite') {
-    console.info('[Import] Clearing existing data (overwrite mode)');
-    await db.purchases.clear();
-    await db.purchaseGroups.clear();
-    await db.tagGroups.clear();
-    await db.tagAssignments.clear();
-    await db.currencyRates.clear();
-  }
-
-  if (data.purchases?.length) {
-    if (mode === 'merge') {
-      for (const purchase of data.purchases) {
-        const existing = await db.purchases.get(purchase.id);
-        if (!existing) {
-          await db.purchases.add(purchase);
-          result.purchasesImported++;
-        }
+  await db.transaction(
+    'rw',
+    [db.purchases, db.purchaseGroups, db.tagGroups, db.tagAssignments, db.currencyRates],
+    async () => {
+      if (mode === 'overwrite') {
+        console.info('[Import] Clearing existing data (overwrite mode)');
+        await db.purchases.clear();
+        await db.purchaseGroups.clear();
+        await db.tagGroups.clear();
+        await db.tagAssignments.clear();
+        await db.currencyRates.clear();
       }
-    } else {
-      await db.purchases.bulkAdd(data.purchases);
-      result.purchasesImported = data.purchases.length;
-    }
-    console.info('[Import] Purchases imported:', result.purchasesImported);
-  }
 
-  if (data.purchaseGroups?.length) {
-    if (mode === 'merge') {
-      for (const group of data.purchaseGroups) {
-        const existing = await db.purchaseGroups.get(group.id);
-        if (!existing) {
-          await db.purchaseGroups.add(group);
-          result.groupsImported++;
+      if (data.purchases?.length) {
+        if (mode === 'merge') {
+          const existingIds = new Set(await db.purchases.toCollection().primaryKeys());
+          const newPurchases = data.purchases.filter((p) => !existingIds.has(p.id));
+          if (newPurchases.length > 0) {
+            await db.purchases.bulkAdd(newPurchases);
+          }
+          result.purchasesImported = newPurchases.length;
+        } else {
+          await db.purchases.bulkAdd(data.purchases);
+          result.purchasesImported = data.purchases.length;
         }
+        console.info('[Import] Purchases imported:', result.purchasesImported);
       }
-    } else {
-      await db.purchaseGroups.bulkAdd(data.purchaseGroups);
-      result.groupsImported = data.purchaseGroups.length;
-    }
-    console.info('[Import] Groups imported:', result.groupsImported);
-  }
 
-  if (data.tagGroups?.length) {
-    if (mode === 'merge') {
-      for (const tagGroup of data.tagGroups) {
-        const existing = await db.tagGroups.get(tagGroup.id);
-        if (!existing) {
-          await db.tagGroups.add(tagGroup);
-          result.tagGroupsImported++;
+      if (data.purchaseGroups?.length) {
+        if (mode === 'merge') {
+          const existingIds = new Set(await db.purchaseGroups.toCollection().primaryKeys());
+          const newGroups = data.purchaseGroups.filter((g) => !existingIds.has(g.id));
+          if (newGroups.length > 0) {
+            await db.purchaseGroups.bulkAdd(newGroups);
+          }
+          result.groupsImported = newGroups.length;
+        } else {
+          await db.purchaseGroups.bulkAdd(data.purchaseGroups);
+          result.groupsImported = data.purchaseGroups.length;
         }
+        console.info('[Import] Groups imported:', result.groupsImported);
       }
-    } else {
-      await db.tagGroups.bulkAdd(data.tagGroups);
-      result.tagGroupsImported = data.tagGroups.length;
-    }
-    console.info('[Import] Tag groups imported:', result.tagGroupsImported);
-  }
 
-  if (data.tagAssignments?.length) {
-    if (mode === 'merge') {
-      for (const assignment of data.tagAssignments) {
-        const existing = await db.tagAssignments.get(assignment.id);
-        if (!existing) {
-          await db.tagAssignments.add(assignment);
-          result.tagAssignmentsImported++;
-        }
-      }
-    } else {
-      await db.tagAssignments.bulkAdd(data.tagAssignments);
-      result.tagAssignmentsImported = data.tagAssignments.length;
-    }
-    console.info('[Import] Tag assignments imported:', result.tagAssignmentsImported);
-  }
+      if (data.tagGroups?.length) {
+        if (mode === 'merge') {
+          const existingGroups = new Map(
+            (await db.tagGroups.toArray()).map((g) => [g.id, g]),
+          );
+          const toAdd: TagGroup[] = [];
+          const toUpdate: TagGroup[] = [];
 
-  if (data.currencyRates?.length) {
-    if (mode === 'merge') {
-      for (const rate of data.currencyRates) {
-        const existing = await db.currencyRates.get(rate.id);
-        if (!existing) {
-          await db.currencyRates.add(rate);
-          result.currencyRatesImported++;
+          for (const tagGroup of data.tagGroups) {
+            const existing = existingGroups.get(tagGroup.id);
+            if (!existing) {
+              toAdd.push(tagGroup);
+              existingGroups.set(tagGroup.id, tagGroup);
+            } else {
+              const existingValues = new Set(existing.values);
+              const mergedValues = [...existing.values];
+              let changed = false;
+              for (const val of tagGroup.values) {
+                if (!existingValues.has(val)) {
+                  existingValues.add(val);
+                  mergedValues.push(val);
+                  changed = true;
+                }
+              }
+              if (changed) {
+                const updated = {
+                  ...existing,
+                  values: mergedValues,
+                  updatedAt: tagGroup.updatedAt > existing.updatedAt ? tagGroup.updatedAt : existing.updatedAt,
+                };
+                toUpdate.push(updated);
+                existingGroups.set(tagGroup.id, updated);
+              }
+            }
+          }
+
+          if (toAdd.length > 0) await db.tagGroups.bulkAdd(toAdd);
+          if (toUpdate.length > 0) await db.tagGroups.bulkPut(toUpdate);
+          result.tagGroupsImported = toAdd.length;
+        } else {
+          await db.tagGroups.bulkAdd(data.tagGroups);
+          result.tagGroupsImported = data.tagGroups.length;
         }
+        console.info('[Import] Tag groups imported:', result.tagGroupsImported);
       }
-    } else {
-      await db.currencyRates.bulkAdd(data.currencyRates);
-      result.currencyRatesImported = data.currencyRates.length;
-    }
-    console.info('[Import] Currency rates imported:', result.currencyRatesImported);
-  }
+
+      if (data.tagAssignments?.length) {
+        if (mode === 'merge') {
+          const existingAssignments = await db.tagAssignments.toArray();
+          const existingIds = new Set(existingAssignments.map((a) => a.id));
+          const byTargetAndGroup = new Map(
+            existingAssignments.map((a) => [`${a.targetId}|${a.tagGroupId}`, a]),
+          );
+
+          const toAdd: TagAssignment[] = [];
+          const toUpdate: TagAssignment[] = [];
+
+          for (const assignment of data.tagAssignments) {
+            const pairKey = `${assignment.targetId}|${assignment.tagGroupId}`;
+            const existing = byTargetAndGroup.get(pairKey);
+
+            if (!existing && !existingIds.has(assignment.id)) {
+              toAdd.push(assignment);
+              existingIds.add(assignment.id);
+              byTargetAndGroup.set(pairKey, assignment);
+            } else if (existing) {
+              const existingValues = new Set(existing.selectedValues);
+              const mergedValues = [...existing.selectedValues];
+              let changed = false;
+              for (const val of assignment.selectedValues) {
+                if (!existingValues.has(val)) {
+                  existingValues.add(val);
+                  mergedValues.push(val);
+                  changed = true;
+                }
+              }
+              if (changed) {
+                const updated = { ...existing, selectedValues: mergedValues };
+                toUpdate.push(updated);
+                byTargetAndGroup.set(pairKey, updated);
+              }
+            }
+          }
+
+          if (toAdd.length > 0) await db.tagAssignments.bulkAdd(toAdd);
+          if (toUpdate.length > 0) await db.tagAssignments.bulkPut(toUpdate);
+          result.tagAssignmentsImported = toAdd.length;
+        } else {
+          await db.tagAssignments.bulkAdd(data.tagAssignments);
+          result.tagAssignmentsImported = data.tagAssignments.length;
+        }
+        console.info('[Import] Tag assignments imported:', result.tagAssignmentsImported);
+      }
+
+      if (data.currencyRates?.length) {
+        if (mode === 'merge') {
+          const existingIds = new Set(await db.currencyRates.toCollection().primaryKeys());
+          const newRates = data.currencyRates.filter((r) => !existingIds.has(r.id));
+          if (newRates.length > 0) {
+            await db.currencyRates.bulkAdd(newRates);
+          }
+          result.currencyRatesImported = newRates.length;
+        } else {
+          await db.currencyRates.bulkAdd(data.currencyRates);
+          result.currencyRatesImported = data.currencyRates.length;
+        }
+        console.info('[Import] Currency rates imported:', result.currencyRatesImported);
+      }
+    },
+  );
 
   if (data.settings) {
     if (data.settings.language) {

@@ -1,7 +1,7 @@
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Purchase } from '@/db';
-import { usePurchaseStore } from '@/stores';
-import { useSettingsStore } from '@/stores';
+import type { Purchase, TagAssignment, TagGroup } from '@/db';
+import { usePurchaseStore, useSettingsStore } from '@/stores';
 import { formatDate, formatCurrency } from '@/utils';
 import { ExternalLink, Check, Tag } from 'lucide-react';
 import { TagAssigner } from '@/components/tags/TagAssigner';
@@ -12,14 +12,24 @@ interface PurchaseCardProps {
   showTagAssigner?: boolean;
   tagMode?: TagAssignmentModeState;
   isTagged?: boolean;
-  onTagToggle?: () => void;
+  onTagToggle?: (targetId: string, targetType: 'purchase' | 'group') => void;
+  tagGroups?: TagGroup[];
+  tagAssignments?: TagAssignment[];
 }
 
-export function PurchaseCard({ purchase, showTagAssigner = true, tagMode, isTagged, onTagToggle }: PurchaseCardProps) {
+export const PurchaseCard = memo(function PurchaseCard({
+  purchase,
+  showTagAssigner = true,
+  tagMode,
+  isTagged,
+  onTagToggle,
+  tagGroups,
+  tagAssignments,
+}: PurchaseCardProps) {
   const { t } = useTranslation();
-  const { selectedPurchaseIds, toggleSelection } = usePurchaseStore();
-  const { preferredCurrency } = useSettingsStore();
-  const isSelected = selectedPurchaseIds.has(purchase.id);
+  const isSelected = usePurchaseStore((s) => s.selectedPurchaseIds.has(purchase.id));
+  const toggleSelection = usePurchaseStore((s) => s.toggleSelection);
+  const preferredCurrency = useSettingsStore((s) => s.preferredCurrency);
   const isTagMode = tagMode?.active && onTagToggle;
 
   const showConverted =
@@ -30,7 +40,7 @@ export function PurchaseCard({ purchase, showTagAssigner = true, tagMode, isTagg
 
   const handleCardClick = () => {
     if (isTagMode) {
-      onTagToggle();
+      onTagToggle(purchase.id, 'purchase');
     }
   };
 
@@ -123,7 +133,12 @@ export function PurchaseCard({ purchase, showTagAssigner = true, tagMode, isTagg
           {/* Tags */}
           {showTagAssigner && (
             <div className="mt-2">
-              <TagAssigner targetId={purchase.id} targetType="purchase" />
+              <TagAssigner
+                targetId={purchase.id}
+                targetType="purchase"
+                tagGroups={tagGroups}
+                assignments={tagAssignments}
+              />
             </div>
           )}
         </div>
@@ -144,4 +159,4 @@ export function PurchaseCard({ purchase, showTagAssigner = true, tagMode, isTagg
       </div>
     </div>
   );
-}
+});
