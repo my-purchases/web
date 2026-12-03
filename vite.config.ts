@@ -33,6 +33,6 @@ export default defineConfig(({ mode }) => ({
     },
   },
   server: {
-    allowedHosts: ['localhost-vite.mobulum.xyz','my-purchases.mobulum.com', 'my-purchases.github.io'],
+    allowedHosts: ['localhost-vite.mobulum.space','my-purchases.mobulum.com', 'my-purchases.github.io'],
   },
 }))
