@@ -14,8 +14,6 @@ import {
   Github,
   ExternalLink,
   Heart,
-  Check,
-  Clock,
 } from 'lucide-react';
 
 const SUPPORT_LINKS = [
@@ -49,17 +47,6 @@ const SUPPORT_LINKS = [
       </svg>
     ),
   },
-];
-
-const PROVIDERS = [
-  { name: 'Allegro', type: 'hybrid', active: true },
-  { name: 'Amazon', type: 'import', active: true },
-  { name: 'AliExpress', type: 'import', active: true },
-  { name: 'Temu', type: 'import', active: true },
-  { name: 'eBay', type: 'import', active: false },
-  { name: 'OLX', type: 'import', active: false },
-  { name: 'Vinted', type: 'import', active: false },
-  { name: 'Allegro Lokalnie', type: 'import', active: false },
 ];
 
 const TECH_STACK = [
@@ -120,62 +107,6 @@ export default function AboutPage() {
               </span>
             </div>
           ))}
-        </div>
-      </section>
-
-      {/* Supported Providers */}
-      <section>
-        <h3 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
-          {t('about.providers')}
-        </h3>
-        <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-800">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900/50">
-                <th className="px-4 py-2 text-left font-medium text-gray-600 dark:text-gray-400">
-                  {t('about.providerName')}
-                </th>
-                <th className="px-4 py-2 text-left font-medium text-gray-600 dark:text-gray-400">
-                  {t('about.providerType')}
-                </th>
-                <th className="px-4 py-2 text-left font-medium text-gray-600 dark:text-gray-400">
-                  {t('about.providerStatus')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {PROVIDERS.map((provider) => (
-                <tr
-                  key={provider.name}
-                  className={`border-b border-gray-100 last:border-0 dark:border-gray-800 ${
-                    !provider.active ? 'opacity-50' : ''
-                  }`}
-                >
-                  <td className="px-4 py-2 font-medium text-gray-900 dark:text-white">
-                    {provider.name}
-                  </td>
-                  <td className="px-4 py-2 text-gray-600 dark:text-gray-400">
-                    {provider.type === 'hybrid'
-                      ? t('about.typeHybrid')
-                      : t('about.typeImport')}
-                  </td>
-                  <td className="px-4 py-2">
-                    {provider.active ? (
-                      <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400">
-                        <Check className="h-3.5 w-3.5" />
-                        {t('about.statusActive')}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-gray-400 dark:text-gray-500">
-                        <Clock className="h-3.5 w-3.5" />
-                        {t('providers.comingSoon')}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </section>
 
