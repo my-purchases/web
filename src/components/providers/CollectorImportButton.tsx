@@ -213,25 +213,32 @@ export function CollectorImportButton() {
 
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-3">
+      <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+              My Purchases Collector
+            </h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {t('collector.description')}
+            </p>
+            {error && (
+              <p className="flex items-center gap-1.5 pt-1 text-xs text-red-600 dark:text-red-400">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                {error}
+              </p>
+            )}
+          </div>
           <Button
-            variant="secondary"
+            variant="primary"
+            size="md"
+            className="shrink-0"
             onClick={() => fileRef.current?.click()}
           >
             <Upload className="h-4 w-4" />
             {t('collector.importButton')}
           </Button>
-          {error && (
-            <p className="flex items-center gap-1 text-xs text-red-600 dark:text-red-400">
-              <AlertCircle className="h-3 w-3" />
-              {error}
-            </p>
-          )}
         </div>
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          {t('collector.description')}
-        </p>
       </div>
 
       <input

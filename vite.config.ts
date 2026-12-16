@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
@@ -9,25 +9,36 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   test: {
     globals: true,
     include: ['src/**/*.test.ts'],
   },
-  esbuild: {
-    pure: mode === 'production'
-      ? ['console.log', 'console.info', 'console.debug', 'console.trace']
-      : [],
-  },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
+      treeshake: {
+        manualPureFunctions: mode === 'production'
+          ? ['console.log', 'console.info', 'console.debug', 'console.trace']
+          : [],
+      },
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-dexie': ['dexie', 'dexie-react-hooks'],
-          'vendor-i18n': ['i18next', 'react-i18next', 'i18next-browser-languagedetector'],
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/,
+            },
+            {
+              name: 'vendor-dexie',
+              test: /node_modules[\\/](dexie|dexie-react-hooks)[\\/]/,
+            },
+            {
+              name: 'vendor-i18n',
+              test: /node_modules[\\/](i18next|react-i18next|i18next-browser-languagedetector)[\\/]/,
+            },
+          ],
         },
       },
     },

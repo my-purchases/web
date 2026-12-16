@@ -63,8 +63,8 @@ const PROVIDERS = [
 ];
 
 const TECH_STACK = [
-  { name: 'React 19', description: 'TypeScript 5.9' },
-  { name: 'Vite 7', description: 'Build tool' },
+  { name: 'React 19', description: 'TypeScript 6' },
+  { name: 'Vite 8', description: 'Build tool' },
   { name: 'Tailwind CSS v4', description: 'Styling' },
   { name: 'Zustand 5', description: 'State management' },
   { name: 'Dexie.js 4', description: 'IndexedDB' },
